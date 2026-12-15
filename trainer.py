@@ -20,7 +20,35 @@ import sys
 import time
 
 PROCESS_NAME = "MonsterHunterWorld.exe"
-CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "features.json")
+
+
+def app_dir():
+    """Pasta onde o trainer guarda as coisas dele: ao lado do .exe quando compilado,
+    senao a pasta do codigo."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def resource_dir():
+    """Arquivos que vao dentro do .exe (o PyInstaller os descompacta em _MEIPASS)."""
+    return getattr(sys, "_MEIPASS", app_dir())
+
+
+def steam_dir():
+    """Pasta da Steam pelo registro do Windows (cada um instala num lugar)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            path = os.path.normpath(winreg.QueryValueEx(key, "SteamPath")[0])
+        if os.path.isdir(path):
+            return path
+    except (OSError, ImportError):
+        pass
+    return os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Steam")
+
+
+CONFIG = os.path.join(app_dir(), "features.json")
 TYPES = {"int8": "b", "uint8": "B", "int16": "h", "int32": "i", "int64": "q",
          "float": "f", "double": "d"}
 

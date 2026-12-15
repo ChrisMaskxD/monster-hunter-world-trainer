@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
 import time
 import tkinter as tk
@@ -13,9 +14,11 @@ import tkinter as tk
 import cheats as c
 import trainer as t
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = t.app_dir()                                  # ao lado do .exe, se compilado
 SETTINGS = os.path.join(HERE, "janela.json")        # tema e idioma escolhidos
 IMAGES = os.path.join(HERE, "imagens")              # feitas por preparar_imagens.ps1
+PREPARE = os.path.join(t.resource_dir(), "preparar_imagens.ps1")
+OWN_ICON = os.path.join(t.resource_dir(), "recursos", "icone.png")   # desenho proprio
 
 # Forja = menus escuros do jogo (moldura bronze, titulos verde-agua, selecao verde).
 # Pergaminho = anotacoes do cacador (papel, tinta marrom).
@@ -88,8 +91,7 @@ NAMES = {"name": (c.read_name, c.set_name), "palico": (c.read_palico_name, c.set
 
 def backup_save():
     """Copia o save antes da primeira edicao de dinheiro. Devolve True se copiou."""
-    root = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    saves = glob.glob(os.path.join(root, "Steam", "userdata", "*", "582010", "remote",
+    saves = glob.glob(os.path.join(t.steam_dir(), "userdata", "*", "582010", "remote",
                                    "SAVEDATA1000"))
     stamp = time.strftime("%Y%m%d_%H%M%S")
     for n, path in enumerate(saves, 1):
@@ -194,15 +196,52 @@ class App:
         self.build()
         self.apply_theme()
         self.retext()
+        self.prepare_images()
+
+    IMAGE_NAMES = ("banner_dark", "banner_light", "logo", "icone32", "icone64")
 
     def load_images(self):
         images = {}
-        for name in ("banner_dark", "banner_light", "logo", "icone32", "icone64"):
+        for name in self.IMAGE_NAMES:
             try:
                 images[name] = tk.PhotoImage(file=os.path.join(IMAGES, name + ".png"))
             except tk.TclError:
                 pass                    # sem a imagem: a janela desenha no lugar
+        try:
+            images["own_icon"] = tk.PhotoImage(file=OWN_ICON)
+        except tk.TclError:
+            pass
         return images
+
+    def set_icon(self):
+        icons = [self.images[k] for k in ("icone64", "icone32") if k in self.images]
+        icons = icons or [self.images[k] for k in ("own_icon",) if k in self.images]
+        if icons:
+            self.root.iconphoto(True, *icons)
+
+    def prepare_images(self):
+        """Primeira vez: gera as imagens a partir da arte que a Steam de quem usa ja tem.
+        Roda em segundo plano; a janela troca para as imagens quando ficarem prontas."""
+        self.image_job = None
+        if all(k in self.images for k in self.IMAGE_NAMES) or not os.path.exists(PREPARE):
+            return
+        try:
+            self.image_job = subprocess.Popen(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PREPARE,
+                 "-Saida", IMAGES, "-Steam", t.steam_dir()],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=0x08000000)                   # sem janela de console
+        except OSError:
+            return
+        self.root.after(500, self.images_ready)
+
+    def images_ready(self):
+        if self.image_job.poll() is None:
+            self.root.after(500, self.images_ready)
+            return
+        self.images = self.load_images()
+        self.set_icon()
+        self.draw_header()
 
     # -------------------------------------------------------------- efeitos
     def animate(self, key, steps, frame, ms=16):
@@ -269,9 +308,7 @@ class App:
     def build(self):
         root = self.root
         root.title("Monster Hunter: World - Trainer")
-        icons = [self.images[k] for k in ("icone64", "icone32") if k in self.images]
-        if icons:
-            root.iconphoto(True, *icons)
+        self.set_icon()
 
         # cabecalho: arte do jogo + logo + controles
         self.header = tk.Canvas(root, height=HEADER_H, highlightthickness=0, bd=0)

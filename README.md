@@ -11,25 +11,36 @@ Python trainer for **Monster Hunter: World** (Steam build 421810). PT/EN window,
 60 options (53 working), in-game hotkeys. **Offline use only.** The save file is backed up
 before any persistent edit.
 
-## Requisitos
+## Download (mais fácil)
+
+1. Baixe o **`MHW-Trainer.exe`** na página de
+   [Releases](https://github.com/ChrisMaskxD/monster-hunter-world-trainer/releases/latest).
+   Não precisa instalar Python.
+2. Coloque o `.exe` numa pasta só dele, por exemplo `Documentos\MHW-Trainer`. Ele guarda ao lado:
+   as imagens da janela, o tema escolhido e as cópias do save.
+3. Abra o jogo, carregue o personagem e abra o `MHW-Trainer.exe`. Se aparecer
+   "Sem acesso ao jogo", abra como Administrador.
+4. Clique numa opção ou use a tecla mostrada ao lado dela.
+
+> **Aviso do Windows / antivírus:** o `.exe` não tem assinatura digital, e o Windows pode
+> mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+> Alguns antivírus marcam qualquer trainer como suspeito. O código está todo aqui no repositório:
+> se preferir, rode direto pelo Python (abaixo) ou compile você mesmo. Na página do Release
+> está o SHA-256 para conferir se o arquivo é o original.
+
+Na primeira vez, a janela monta o cabeçalho com a arte que a **sua** Steam já guarda no PC.
+Essa arte pertence à Capcom e por isso não vai junto com o trainer.
+
+## Rodar pelo código
 
 - Windows 10/11 e Monster Hunter: World da Steam
 - [Python 3.12](https://www.python.org/downloads/). Só a biblioteca padrão: não precisa instalar pacotes.
 
-## Como usar
+Rode `Abrir Trainer.bat` ou `python gui.py`. Para conferir os endereços sem gravar nada
+no jogo: `python checar.py`.
 
-1. (Opcional) Gere as imagens da janela a partir da arte que a **sua** Steam já guarda no PC:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\preparar_imagens.ps1
-   ```
-   A arte do jogo pertence à Capcom e por isso **não** está no repositório. Sem as imagens,
-   a janela abre do mesmo jeito, com um cabeçalho desenhado.
-2. Abra o jogo e carregue o personagem.
-3. Rode `Abrir Trainer.bat` ou `python gui.py`. Se aparecer "Sem acesso ao jogo", abra o
-   trainer como Administrador.
-4. Clique numa opção ou use a tecla mostrada ao lado dela.
-
-Para conferir os endereços sem gravar nada no jogo: `python checar.py`.
+Para gerar o `.exe` você mesmo, rode `powershell -ExecutionPolicy Bypass -File .\compilar.ps1`.
+Ele instala o PyInstaller numa pasta separada (`.build`) e cria `dist\MHW-Trainer.exe`.
 
 ## O que tem
 
@@ -40,6 +51,23 @@ Para conferir os endereços sem gravar nada no jogo: `python checar.py`.
 | Armas | Long Sword, Great Sword, Martelo, Charge Blade, Switch Axe, Gunlance, Arco, Dual Blades, Insect Glaive, Bowguns, Frostcraft |
 
 Temas **Forja** (escuro) e **Pergaminho** (claro), escolhidos no canto da janela.
+
+### Ainda não funcionam
+
+Estas 7 opções aparecem apagadas na janela, com "em breve". Elas ainda **não fazem nada**:
+
+| Tecla | Opção | Por quê |
+|---|---|---|
+| Num - | Modo deus / ignorar golpes | ainda sem um jeito seguro de ignorar golpes |
+| Num 7 | Velocidade do jogo | ainda não encontrada |
+| Ctrl+Num 0 | Nível máximo dos Tailraiders | desligada: só valia no Safari seguinte e não mudava a tela |
+| Ctrl+F4 | Todas as recompensas | precisa de teste na tela de recompensas |
+| Ctrl+F5 | Recompensas bônus 10x | precisa de teste na tela de recompensas |
+| Alt+Num - | Heavy Bowgun: tiro rápido | o script de referência é de uma versão antiga do jogo; falta confirmar o ponto certo |
+| Alt+PageUp | Bowguns: ignorar distância | ainda não encontrada |
+
+**Not working yet:** God Mode, Game Speed, Max Tailraiders Level, Get All Rewards,
+10x Rewards, Heavy Bowgun Rapid Fire and Bowguns Ignore Range. They show greyed out as "soon".
 
 ## Segurança
 
@@ -57,7 +85,9 @@ Temas **Forja** (escuro) e **Pergaminho** (claro), escolhidos no canto da janela
 | `cheats.py` | as opções (endereços e o que cada uma faz) |
 | `trainer.py` | leitura e escrita na memória do jogo (ctypes) |
 | `checar.py` | checagem só de leitura |
-| `preparar_imagens.ps1` | gera `imagens/` a partir do cache local da Steam |
+| `preparar_imagens.ps1` | gera `imagens/` a partir do cache local da Steam (o trainer roda sozinho) |
+| `compilar.ps1` | gera o `.exe` com o PyInstaller |
+| `recursos/` | ícone próprio do trainer |
 | `features.json` | lista antiga de endereços (referência) |
 
 ## Créditos

@@ -166,7 +166,7 @@ CRAFT = [("hook", p, len(p.split()), pre, rep) for p, pre, rep in CRAFT_HOOKS] +
 # DESATUALIZADO: nesta versao a sequencia nao existe; ha 2 parecidas com +9C4\n# (exe+1894187 e exe+1916D26). Falta descobrir no jogo qual e a do Wyvernheart.
 HBG_RAPID = [("hook", "F3 0F 10 83 A4 09 00 00 F3 0F 58 86", 8, "C7 83 A4 09 00 00 00 00 00 00")]
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = t.app_dir()
 PATCH_FILE = os.path.join(HERE, "patch_ligado.json")            # forja
 HBG_FILE = os.path.join(HERE, "patch_ligado_hbg.json")          # Heavy Bowgun
 

@@ -12,3 +12,9 @@ patch_ligado*.json
 __pycache__/
 *.pyc
 .claude/
+
+# compilacao (compilar.ps1)
+.build/
+dist/
+*.spec
+

@@ -1,0 +1,14 @@
+# copias do save do jogador
+backup_save_*/
+
+# arte do jogo (Capcom): cada um gera a sua com preparar_imagens.ps1
+imagens/
+
+# estado local da janela e dos patches
+janela.json
+patch_ligado*.json
+
+# Python e ferramentas
+__pycache__/
+*.pyc
+.claude/

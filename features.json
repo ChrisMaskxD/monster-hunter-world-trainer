@@ -1,0 +1,17 @@
+{
+  "_fonte": "Enderecos do HunterPie (github.com/HunterPie/HunterPie, Apache-2.0), jogo versao 421810",
+  "features": [
+    { "name": "Vida infinita", "hotkey": "NUM1", "type": "float", "limit": 1000,
+      "address":    { "offsets": ["0x050139A0", "0x50", "0x7630", "0x64"] },
+      "value_from": { "offsets": ["0x050139A0", "0x50", "0x7630", "0x60"] } },
+
+    { "name": "Stamina infinita", "hotkey": "NUM2", "type": "float", "limit": 1000,
+      "address":    { "offsets": ["0x050139A0", "0x50", "0x7630", "0x12C"] },
+      "value_from": { "offsets": ["0x050139A0", "0x50", "0x7630", "0x130"] } },
+
+    { "name": "Nitidez travada", "hotkey": "NUM3", "type": "int32", "value": "lock", "limit": 1000,
+      "address": { "offsets": ["0x050139A0", "0x50", "0x98", "0x10", "0x70", "0x18", "0x550", "0x20F8"] },
+      "check":   { "offsets": ["0x050139A0", "0x50", "0x98", "0x10", "0x70", "0x18", "0x550", "0x20FC"],
+                   "min": 0, "max": 6 } }
+  ]
+}

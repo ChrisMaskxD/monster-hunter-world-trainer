@@ -1,112 +1,108 @@
 # Monster Hunter: World — Trainer (offline)
 
-Trainer em Python para **Monster Hunter: World** (Steam, versão 421810), com janela em
-Português/English, 60 opções (57 funcionando) e atalhos de teclado que funcionam dentro do jogo.
+Python trainer for **Monster Hunter: World** (Steam build 421810), with a
+Português/English window, 60 options (57 working), and hotkeys that work inside the game.
 
-> **Use somente OFFLINE.** Não use em sessões online nem com outros jogadores.
-> Algumas opções mudam o save (zeni, nível, pesquisa...). Elas podem fazer conquistas da Steam
-> contarem. O trainer faz **cópia do save** antes da primeira mudança.
+> **Use OFFLINE only.** Do not use in online sessions or with other players.
+> Some options modify the save file (zenny, rank, research...). They may trigger Steam
+> achievements. The trainer makes a **backup of the save** before the first change.
 
 Python trainer for **Monster Hunter: World** (Steam build 421810). PT/EN window,
-60 options (53 working), in-game hotkeys. **Offline use only.** The save file is backed up
+60 options (57 working), in-game hotkeys. **Offline use only.** The save file is backed up
 before any persistent edit.
 
-## Download (mais fácil)
+## Download (easiest)
 
-1. Baixe o **`MHW-Trainer.exe`** na página de
-   [Releases](https://github.com/ChrisMaskxD/monster-hunter-world-trainer/releases/latest).
-   Não precisa instalar Python.
-2. Coloque o `.exe` numa pasta só dele, por exemplo `Documentos\MHW-Trainer`. Ele guarda ao lado:
-   as imagens da janela, o tema escolhido e as cópias do save.
-3. Abra o jogo, carregue o personagem e abra o `MHW-Trainer.exe`. Se aparecer
-   "Sem acesso ao jogo", abra como Administrador.
-4. Clique numa opção ou use a tecla mostrada ao lado dela.
+1. Download **`MHW-Trainer.exe`** on the
+   [Releases](https://github.com/ChrisMaskxD/monster-hunter-world-trainer/releases/latest) page.
+   No need to install Python.
+2. Put the `.exe` in its own folder, for example `Documents\MHW-Trainer`. Next to it, it saves:
+   the window images, the selected theme, and the save backups.
+3. Open the game, load your character, and open `MHW-Trainer.exe`. If you see
+   "No access to game", run as Administrator.
+4. Click an option or use the key shown next to it.
 
-> **Aviso do Windows / antivírus:** o `.exe` não tem assinatura digital, e o Windows pode
-> mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
-> Alguns antivírus marcam qualquer trainer como suspeito. O código está todo aqui no repositório:
-> se preferir, rode direto pelo Python (abaixo) ou compile você mesmo. Na página do Release
-> está o SHA-256 para conferir se o arquivo é o original.
+> **Windows / antivirus warning:** the `.exe` is not digitally signed, and Windows may
+> show "Windows protected your PC". Click **More info → Run anyway**.
+> Some antiviruses flag any trainer as suspicious. All the code is right here in the repository:
+> if you prefer, run it directly with Python (below) or compile it yourself. On the Release page
+> is the SHA-256 hash to verify that the file is original.
 
-Na primeira vez, a janela monta o cabeçalho com a arte que a **sua** Steam já guarda no PC.
-Essa arte pertence à Capcom e por isso não vai junto com o trainer.
+On the first run, the window builds the header using the artwork that **your** Steam already
+stores on your PC. This artwork belongs to Capcom and is therefore not bundled with the trainer.
 
-## Rodar pelo código
+## Run from source
 
-- Windows 10/11 e Monster Hunter: World da Steam
-- [Python 3.12](https://www.python.org/downloads/). Só a biblioteca padrão: não precisa instalar pacotes.
+- Windows 10/11 and Monster Hunter: World on Steam
+- [Python 3.12](https://www.python.org/downloads/). Standard library only: no need to install packages.
 
-Rode `Abrir Trainer.bat` ou `python gui.py`. Para conferir os endereços sem gravar nada
-no jogo: `python checar.py`.
+Run `Abrir Trainer.bat` or `python gui.py`. To check memory addresses without writing anything
+to the game: `python checar.py`.
 
-Para gerar o `.exe` você mesmo, rode `powershell -ExecutionPolicy Bypass -File .\compilar.ps1`.
-Ele instala o PyInstaller numa pasta separada (`.build`) e cria `dist\MHW-Trainer.exe`.
+To build the `.exe` yourself, run `powershell -ExecutionPolicy Bypass -File .\compilar.ps1`.
+It installs PyInstaller into a separate folder (`.build`) and creates `dist\MHW-Trainer.exe`.
 
-## O que tem
+## What's included
 
-| Bloco | Exemplos |
+| Section | Examples |
 |---|---|
-| Caçador | vida e stamina infinitas, nitidez máxima, bolsa infinita, mantos sem recarga, um golpe, crítico 100%, editar zeni/pontos/baú, forjar sem materiais |
-| Extras e progresso | buffs sem expirar, vida dos monstros, nome e rank, multiplicadores de XP/dano/defesa, Terras Guia, iscas nível 7, coleta infinita |
-| Armas | Long Sword, Great Sword, Martelo, Charge Blade, Switch Axe, Gunlance, Arco, Dual Blades, Insect Glaive, Bowguns, Frostcraft |
+| Hunter | infinite health and stamina, god mode, max sharpness, infinite item pouch, zero mantle cooldown, one-hit kill (large and small monsters), 100% affinity, game speed, edit zenny/points/item box, forge without materials |
+| Extras & progress | infinite buffs, monster health, name and rank, XP/damage/defense multipliers, all rewards, 10x rewards, Guiding Lands, level 7 lures, infinite gathering |
+| Weapons | Long Sword, Great Sword, Hammer, Charge Blade, Switch Axe, Gunlance, Bow, Dual Blades, Insect Glaive, Bowguns, Frostcraft |
 
-Temas **Forja** (escuro) e **Pergaminho** (claro), escolhidos no canto da janela.
+**Forge** (dark) and **Parchment** (light) themes, chosen in the corner of the window.
 
-### Ainda não funcionam
+### How to use some options
 
-Estas 3 opções aparecem apagadas na janela, com "em breve". Elas ainda **não fazem nada**:
+- **Game Speed (Num 7):** pick 0.1 to 10 in the field next to it. Turning it off goes back to 1.
+- **Get All Rewards (Ctrl+F4):** turn it on before the quest ends (the first table search takes about
+  30 s after opening the trainer). Items that were not rolled are added to the reward list and show up
+  in the "Take All" confirmation, not in the grid.
+- **10x Rewards (Ctrl+F5):** turn it on at the reward screen before taking the items. The screen still
+  shows ×1, but the item box receives 10 times more.
+- **One Hit Kill (Num 0):** monsters stay normal until they are hit; the first hit kills.
 
-| Tecla | Opção | Por quê |
+### Not working yet
+
+These 3 options appear greyed out in the window, with "soon". They still **do nothing**:
+
+| Key | Option | Why |
 |---|---|---|
-| Ctrl+Num 0 | Nível máximo dos Tailraiders | desligada: só valia no Safari seguinte e não mudava a tela |
-| Alt+Num - | Heavy Bowgun: tiro rápido | o script de referência é de uma versão antiga do jogo; falta confirmar o ponto certo |
-| Alt+PageUp | Bowguns: ignorar distância | ainda não encontrada |
+| Ctrl+Num 0 | Max Tailraiders level | disabled: only applied to the next Safari and didn't update the screen |
+| Alt+Num - | Heavy Bowgun: rapid fire | reference script is from an older game version; still need to confirm the right spot |
+| Alt+PageUp | Bowguns: ignore range | not found yet |
 
-**Recompensas bônus 10x (Ctrl+F5):** ligue na tela de recompensas, antes de pegar os itens.
-A tela continua mostrando ×1, mas o baú recebe 10 vezes mais.
+## Safety
 
-**Todas as recompensas (Ctrl+F4):** ligue antes de terminar a missão (a 1ª busca das tabelas
-leva cerca de 30 s). Na tela de recompensas, os itens que não saíram no sorteio são somados
-à lista e aparecem na confirmação do "Take All".
+- Before the first save change, the trainer copies the save to the `backup_save_<date>` folder.
+- "Forge without requirements" and "God mode" change game code (in memory only). When turning
+  off the option or closing the trainer via X, the original bytes return. If the trainer closes unexpectedly,
+  the next run undoes the patch when opening on the same game session.
+- "Game speed" redirects the clock the game reads. When turned off, the speed goes back to 1; the small
+  routine stays until the game is closed, because removing it would make the game clock jump.
+- Nothing is downloaded from the internet, and the trainer does not run third-party files.
 
-**Velocidade do jogo (Num 7):** escolha de 0,1 a 10 no campo ao lado. Ao desligar, volta a 1.
+## Files
 
-**Not working yet:** Max Tailraiders Level,
-Heavy Bowgun Rapid Fire and Bowguns Ignore Range. They show greyed out as "soon".
-**Get All Rewards (Ctrl+F4):** turn it on before the quest ends (the first table search takes about 30 s).
-Items that were not rolled are added to the list and show up in the "Take All" confirmation.
-**Game Speed (Num 7):** pick 0.1 to 10 in the field next to it. Turning it off goes back to 1.
-**10x Rewards (Ctrl+F5):** turn it on at the reward screen before taking the items. The screen still shows ×1, but the item box receives 10 times more.
-
-## Segurança
-
-- Antes da primeira mudança no save, o trainer copia o save para a pasta `backup_save_<data>`.
-- "Forjar sem requisitos" é a única opção que muda o código do jogo (só na memória). Ao desligar
-  a opção ou fechar o trainer no X, os bytes originais voltam. Se o trainer fechar de repente,
-  o próximo desfaz o patch ao abrir no mesmo jogo.
-- Nada é baixado da internet, e o trainer não roda arquivos de terceiros.
-
-## Arquivos
-
-| Arquivo | Para quê |
+| File | Purpose |
 |---|---|
-| `gui.py` | janela |
-| `cheats.py` | as opções (endereços e o que cada uma faz) |
-| `trainer.py` | leitura e escrita na memória do jogo (ctypes) |
-| `checar.py` | checagem só de leitura |
-| `preparar_imagens.ps1` | gera `imagens/` a partir do cache local da Steam (o trainer roda sozinho) |
-| `compilar.ps1` | gera o `.exe` com o PyInstaller |
-| `recursos/` | ícone próprio do trainer |
-| `features.json` | lista antiga de endereços (referência) |
+| `gui.py` | window |
+| `cheats.py` | options (addresses and what each one does) |
+| `trainer.py` | reading and writing to game memory (ctypes) |
+| `checar.py` | read-only check |
+| `preparar_imagens.ps1` | generates `imagens/` from local Steam cache (the trainer runs on its own) |
+| `compilar.ps1` | builds the `.exe` with PyInstaller |
+| `recursos/` | custom trainer icon |
+| `features.json` | old list of addresses (reference) |
 
-## Créditos
+## Credits
 
-- Endereços de vida e stamina e estruturas base: [HunterPie](https://github.com/HunterPie/HunterPie) (Apache-2.0).
-- Algumas opções foram refeitas a partir de tabelas públicas do Cheat Engine (Squall8, Gear2),
-  lidas como referência.
+- Health and stamina addresses and base structures: [HunterPie](https://github.com/HunterPie/HunterPie) (Apache-2.0).
+- Some options were recreated from public Cheat Engine tables (Squall8, Gear2),
+  read as reference.
 
-Projeto de fã, sem ligação com a Capcom. *Monster Hunter* é marca da Capcom Co., Ltd.
+Fan project, not affiliated with Capcom. *Monster Hunter* is a trademark of Capcom Co., Ltd.
 
-## Licença
+## License
 
-MIT. Veja [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

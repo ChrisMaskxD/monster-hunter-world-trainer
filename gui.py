@@ -513,18 +513,8 @@ class App:
 
     def draw_banner(self, card):
         cv = card["canvas"]
-        n = sum(o.on for o in card["opts"])
-        text = TEXT[self.lang]
-        count = (text["count"][n != 1] % n) if n else ""
         self.title_line(cv, max(cv.winfo_width(), 200), 14,
-                        text["sections"][card["index"]], FONT_SECTION, self.p["teal"])
-        if count:
-            w = max(cv.winfo_width(), 200)
-            item = cv.create_text(w - 22, 34, anchor="e", text=count, font=FONT_SMALL_BOLD,
-                                  fill=self.p["accent"])
-            x0, y0, x1, y1 = cv.bbox(item)
-            back = cv.create_rectangle(x0 - 6, y0, x1 + 6, y1, fill=self.p["card"], width=0)
-            cv.tag_lower(back, item)
+                        TEXT[self.lang]["sections"][card["index"]], FONT_SECTION, self.p["teal"])
 
     def draw_monster_banner(self):
         cv = self.monster_banner

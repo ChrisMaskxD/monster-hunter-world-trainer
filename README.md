@@ -1,7 +1,7 @@
 # Monster Hunter: World — Trainer (offline)
 
 Trainer em Python para **Monster Hunter: World** (Steam, versão 421810), com janela em
-Português/English, 60 opções (53 funcionando) e atalhos de teclado que funcionam dentro do jogo.
+Português/English, 60 opções (57 funcionando) e atalhos de teclado que funcionam dentro do jogo.
 
 > **Use somente OFFLINE.** Não use em sessões online nem com outros jogadores.
 > Algumas opções mudam o save (zeni, nível, pesquisa...). Elas podem fazer conquistas da Steam
@@ -54,20 +54,29 @@ Temas **Forja** (escuro) e **Pergaminho** (claro), escolhidos no canto da janela
 
 ### Ainda não funcionam
 
-Estas 7 opções aparecem apagadas na janela, com "em breve". Elas ainda **não fazem nada**:
+Estas 3 opções aparecem apagadas na janela, com "em breve". Elas ainda **não fazem nada**:
 
 | Tecla | Opção | Por quê |
 |---|---|---|
-| Num - | Modo deus / ignorar golpes | ainda sem um jeito seguro de ignorar golpes |
-| Num 7 | Velocidade do jogo | ainda não encontrada |
 | Ctrl+Num 0 | Nível máximo dos Tailraiders | desligada: só valia no Safari seguinte e não mudava a tela |
-| Ctrl+F4 | Todas as recompensas | precisa de teste na tela de recompensas |
-| Ctrl+F5 | Recompensas bônus 10x | precisa de teste na tela de recompensas |
 | Alt+Num - | Heavy Bowgun: tiro rápido | o script de referência é de uma versão antiga do jogo; falta confirmar o ponto certo |
 | Alt+PageUp | Bowguns: ignorar distância | ainda não encontrada |
 
-**Not working yet:** God Mode, Game Speed, Max Tailraiders Level, Get All Rewards,
-10x Rewards, Heavy Bowgun Rapid Fire and Bowguns Ignore Range. They show greyed out as "soon".
+**Recompensas bônus 10x (Ctrl+F5):** ligue na tela de recompensas, antes de pegar os itens.
+A tela continua mostrando ×1, mas o baú recebe 10 vezes mais.
+
+**Todas as recompensas (Ctrl+F4):** ligue antes de terminar a missão (a 1ª busca das tabelas
+leva cerca de 30 s). Na tela de recompensas, os itens que não saíram no sorteio são somados
+à lista e aparecem na confirmação do "Take All".
+
+**Velocidade do jogo (Num 7):** escolha de 0,1 a 10 no campo ao lado. Ao desligar, volta a 1.
+
+**Not working yet:** Max Tailraiders Level,
+Heavy Bowgun Rapid Fire and Bowguns Ignore Range. They show greyed out as "soon".
+**Get All Rewards (Ctrl+F4):** turn it on before the quest ends (the first table search takes about 30 s).
+Items that were not rolled are added to the list and show up in the "Take All" confirmation.
+**Game Speed (Num 7):** pick 0.1 to 10 in the field next to it. Turning it off goes back to 1.
+**10x Rewards (Ctrl+F5):** turn it on at the reward screen before taking the items. The screen still shows ×1, but the item box receives 10 times more.
 
 ## Segurança
 

@@ -4,9 +4,12 @@ So le e escreve dados na memoria do jogo; nao altera codigo e nao usa rede.
 
 Enderecos e estruturas: HunterPie (github.com/HunterPie/HunterPie, Apache-2.0).
 """
+import ctypes
 import json
 import os
 import struct
+import threading
+import time
 
 import trainer as t
 
@@ -269,6 +272,142 @@ def _patch_off(g, state, path):
     _remember(g, [], path)
 
 
+# ------------------------------------------------- velocidade do jogo (speedhack)
+# O jogo le o relogio do Windows por um ponteiro do proprio exe (tabela de importacao,
+# exe+2E13370 na versao 421810). A opcao troca esse ponteiro por uma rotina numa pagina
+# reservada no jogo: ela chama o QueryPerformanceCounter verdadeiro e devolve
+#   falso = base_falso + (real - base_real) * velocidade
+# com trava entre threads, troca de velocidade sem salto e tempo que nunca volta.
+# Ao desligar a velocidade volta a 1.0, mas a rotina fica: devolver o ponteiro original
+# faria o relogio pular (para tras, se o jogo estava acelerado).
+SPEED_FILE = os.path.join(HERE, "patch_ligado_velocidade.json")
+SPEED_DATA, SPEED_ONE = 0x100, 1 << 16             # dados na pagina; velocidade em 16.16
+S_ORIG, S_TARGET, S_CUR, S_BREAL, S_BFAKE, S_LAST, S_LOCK = range(0, 0x38, 8)
+
+
+def _speed_code(stub):
+    """Codigo da rotina (x64). Os campos ficam em stub+SPEED_DATA."""
+    data = stub + SPEED_DATA
+    R = lambda op, field, extra=b"": ("rip", _hex(op), field, extra)   # [rip+campo]
+    J = lambda op, label: ("jcc", _hex(op), label)
+    L = lambda name: ("label", name)
+    B = lambda text: ("raw", _hex(text))
+    prog = [
+        B("53"), B("48 83 EC 20"), B("48 89 CB"),             # push rbx; sub rsp,20; mov rbx,rcx
+        R("FF 15", S_ORIG),                                   # call [orig]
+        B("85 C0"), ("jcc32", _hex("0F 84"), "done"),        # test eax,eax; jz done (longe)
+        L("spin"), B("B8 01 00 00 00"), R("87 05", S_LOCK),   # mov eax,1; xchg [lock],eax
+        B("85 C0"), J("74", "got"), B("F3 90"), J("EB", "spin"),
+        L("got"), B("48 8B 0B"),                              # mov rcx,[rbx]  (real)
+        R("48 8B 05", S_BREAL), B("48 85 C0"), J("75", "have"),
+        R("48 89 0D", S_BREAL), R("48 89 0D", S_BFAKE), R("48 89 0D", S_LAST),
+        R("48 8B 05", S_TARGET), R("48 89 05", S_CUR),
+        L("have"), B("48 89 C8"),                             # mov rax,rcx
+        R("48 2B 05", S_BREAL), R("48 0F AF 05", S_CUR),      # sub rax,[breal]; imul rax,[cur]
+        B("48 C1 F8 10"), R("48 03 05", S_BFAKE),             # sar rax,16; add rax,[bfake]
+        R("48 8B 15", S_TARGET), R("48 3B 15", S_CUR), J("74", "same"),
+        R("48 89 0D", S_BREAL), R("48 89 05", S_BFAKE), R("48 89 15", S_CUR),
+        L("same"), R("48 3B 05", S_LAST), J("7D", "ok"), R("48 8B 05", S_LAST),
+        L("ok"), R("48 89 05", S_LAST), B("48 89 03"),        # mov [last],rax; mov [rbx],rax
+        R("C7 05", S_LOCK, b"\0\0\0\0"),                      # mov dword [lock],0
+        B("B8 01 00 00 00"),
+        L("done"), B("48 83 C4 20"), B("5B"), B("C3"),
+    ]
+    size = lambda item: {"raw": lambda: len(item[1]), "rip": lambda: len(item[1]) + 4 + len(item[3]),
+                         "jcc": lambda: 2, "jcc32": lambda: 6, "label": lambda: 0}[item[0]]()
+    labels, pos = {}, 0
+    for item in prog:
+        if item[0] == "label":
+            labels[item[1]] = pos
+        pos += size(item)
+    code, pos = b"", 0
+    for item in prog:
+        pos += size(item)
+        if item[0] == "raw":
+            code += item[1]
+        elif item[0] == "rip":
+            code += item[1] + struct.pack("<i", data + item[2] - (stub + pos)) + item[3]
+        elif item[0] == "jcc":
+            code += item[1] + struct.pack("<b", labels[item[2]] - pos)
+        elif item[0] == "jcc32":
+            code += item[1] + struct.pack("<i", labels[item[2]] - pos)
+    assert len(code) <= SPEED_DATA
+    return code + b"\xCC" * (SPEED_DATA - len(code))
+
+
+def _qpc_address():
+    k = ctypes.WinDLL("kernel32")
+    k.GetModuleHandleW.restype, k.GetModuleHandleW.argtypes = ctypes.c_void_p, [ctypes.c_wchar_p]
+    k.GetProcAddress.restype, k.GetProcAddress.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p]
+    return k.GetProcAddress(k.GetModuleHandleW("kernel32"), b"QueryPerformanceCounter") or 0
+
+
+def _find_pointer(g, value):
+    """Endereco, dentro do exe, de um ponteiro de 8 bytes com este valor."""
+    needle = struct.pack("<Q", value)
+    mbi, addr = t.MBI(), g.base
+    while addr < g.base + g.size:
+        if not t.k32.VirtualQueryEx(g.h, addr, ctypes.byref(mbi), ctypes.sizeof(mbi)):
+            break
+        base, size = mbi.BaseAddress or 0, mbi.RegionSize
+        if mbi.State == 0x1000 and mbi.Protect in (0x02, 0x04, 0x08):
+            raw = g.read(base, size)
+            i = raw.find(needle) if raw else -1
+            while i >= 0:
+                if i % 8 == 0:
+                    return base + i
+                i = raw.find(needle, i + 1)
+        addr = base + size
+    return 0
+
+
+def _speed_install(g, state):
+    if not getattr(g, "h", None) or not getattr(g, "base", 0):
+        return False
+    adopted = _adopt(g, SPEED_FILE)
+    if adopted:
+        iat, _, new = adopted[0]
+        state["edits"], state["stub"] = adopted, struct.unpack("<Q", new)[0]
+        return True
+    qpc = _qpc_address()
+    iat = _find_pointer(g, qpc) if qpc else 0
+    stub = t.k32.VirtualAllocEx(g.h, None, 0x1000, 0x3000, 0x40) if iat else 0
+    if not stub:
+        return False
+    data = struct.pack("<QQQ", qpc, SPEED_ONE, SPEED_ONE) + b"\0" * (S_LOCK + 8 - 3 * 8)
+    if not g.write(stub, _speed_code(stub) + data):
+        return False
+    edit = (iat, struct.pack("<Q", qpc), struct.pack("<Q", stub))
+    if not g.write_code(iat, edit[2]):
+        return False
+    state["edits"], state["stub"] = [edit], stub
+    _remember(g, [edit], SPEED_FILE)
+    return True
+
+
+def game_speed(g, state):
+    speed = state.pop("value", None) or state.get("_speed", 2.0)
+    state["_speed"] = speed
+    if not state.get("stub"):
+        if state.get("failed") or not _speed_install(g, state):
+            state["failed"] = True
+            return
+    target = state["stub"] + SPEED_DATA + S_TARGET
+    want = max(1, int(speed * SPEED_ONE))
+    if rd(g, target, "int64") != want:
+        wr(g, target, "int64", want)
+
+
+def game_speed_off(g, state):
+    """Volta a 1.0 sem tirar a rotina (tirar faria o relogio pular)."""
+    stub = state.get("stub")
+    if not stub:
+        adopted = _adopt(g, SPEED_FILE)
+        stub = struct.unpack("<Q", adopted[0][2])[0] if adopted else 0
+    if stub:
+        wr(g, stub + SPEED_DATA + S_TARGET, "int64", SPEED_ONE)
+
+
 def _craft_sites(g):
     return _sites(g, CRAFT)
 
@@ -291,6 +430,78 @@ def hbg_rapid_fire(g, state):
 
 def hbg_rapid_fire_off(g, state):
     _patch_off(g, state, HBG_FILE)
+
+
+# Modo deus. A funcao do jogo que grava a vida de um componente (+0x60 maxima, +0x64 atual)
+# e a mesma do "Kill Enemies" (Gear2, MonsterHunterWorld.CT). Mas a regra da tabela para
+# separar cacador de monstro (+14C) esta invertida no jogo atual (no cacador vale 0).
+# Por isso o desvio compara com o endereco da vida do SEU cacador, que o trainer
+# anota a cada mudanca de area. O desvio fica no INICIO da funcao: golpes fatais zeram a
+# vida por um segundo caminho, depois do ponto que a tabela alterava.
+#   inicio: test r8b,r8b / je +1F / maxss xmm1,[...] / ... / movss [rcx+64],xmm0 / ret
+GOD_FIND = "F3 0F 5D C1 F3 0F 11 41 64 C3 0F 2F 0D"     # trecho unico dentro da funcao
+GOD_BACK = 0x1A                                          # inicio da funcao = trecho - 0x1A
+GOD_ENTRY = "45 84 C0 74 1F F3 0F 5F 0D"                 # o que deve haver no inicio
+GOD_SLOT = 48                                            # onde fica o endereco do cacador
+GOD_NONE = 0xFFFFFFFFFFFFFFFF                            # sem cacador: nunca bate
+GOD_FILE = os.path.join(HERE, "patch_ligado_deus.json")
+
+
+def _god_stub(stub, entry):
+    """Desvio: se for a vida do cacador e o valor novo for menor, devolve a vida atual
+    sem gravar. Senao refaz o inicio original da funcao e segue nela."""
+    code = (b"\x48\xA1" + struct.pack("<Q", stub + GOD_SLOT)      # mov rax,[slot]
+            + b"\x48\x39\xC1"                                     # cmp rcx,rax
+            + b"\x75\x06"                                         # jne normal
+            + b"\x0F\x2F\x49\x64"                                 # comiss xmm1,[rcx+64]
+            + b"\x72\x0E"                                         # jb manter
+            + b"\x45\x84\xC0"                                     # normal: test r8b,r8b
+            + b"\x0F\x84" + struct.pack("<i", entry + 0x24 - (stub + 30))   # je (como o original)
+            + _jmp(stub + 30, entry + 5)                          # segue a funcao
+            + b"\xF3\x0F\x10\x41\x64"                             # manter: movss xmm0,[rcx+64]
+            + b"\xC3")                                            # ret
+    return code + b"\xCC" * (GOD_SLOT - len(code)) + struct.pack("<Q", GOD_NONE)
+
+
+def _god_slot(g, entry):
+    """Endereco do campo do cacador, a partir do salto gravado no inicio da funcao."""
+    raw = g.read(entry, 5)
+    if not raw or raw[0] != 0xE9:
+        return 0
+    return entry + 5 + struct.unpack("<i", raw[1:])[0] + GOD_SLOT
+
+
+def god_mode(g, state):
+    if not state.get("edits") and not state.get("failed"):
+        adopted = _adopt(g, GOD_FILE)
+        if adopted:
+            state["edits"] = adopted
+        else:
+            site = g.find_code(GOD_FIND)
+            entry = site - GOD_BACK if site else 0
+            orig = _hex(GOD_ENTRY)
+            stub = (g.alloc_near() or g.find_cave(0x80)) if entry and g.read(entry, len(orig)) == orig else 0
+            if not stub or not g.write_code(stub, _god_stub(stub, entry)):
+                state["failed"] = True
+                return
+            edit = (entry, orig[:5], _jmp(entry, stub))
+            if not g.write_code(entry, edit[2]):
+                state["failed"] = True
+                return
+            state["edits"] = [edit]
+            _remember(g, [edit], GOD_FILE)
+        state["slot"] = _god_slot(g, state["edits"][0][0])
+    if not state.get("slot"):
+        return
+    hud = chain(g, EQ, 0x50, 0x7630, 0x0)
+    top = rd(g, hud + 0x60, "float") if hud else None
+    want = hud if top and 0 < top <= 1000 else GOD_NONE
+    if state.get("want") != want and g.write_code(state["slot"], struct.pack("<Q", want)):
+        state["want"] = want
+
+
+def god_mode_off(g, state):
+    _patch_off(g, state, GOD_FILE)
 
 def buffs(g, state):
     base = chain(g, EQ, 0x50, 0x7D20, 0x0)
@@ -349,29 +560,73 @@ def insect_glaive(g, state):
 
 
 # ------------------------------------------------------------------ monstros
+def large_monsters(g):
+    """Objetos dos monstros grandes: os 3 espacos de [exe+5013C50] (monster_data da .CT).
+    Lista (espaco, objeto). Antes o trainer achava os monstros pelo nome interno
+    ("em\\emNNN") em objeto+0x2A0, mas o nome nem sempre esta la (falhou em 2026-12-16)."""
+    root = chain(g, MONSTERS, 0x0)
+    found = []
+    for slot in MONSTER_SLOTS:
+        monster = rd_ptr(g, root + slot) if root else 0
+        if monster:
+            found.append((slot, monster))
+    return found
+
+
 def monsters(g):
     """Lista (codigo, vida atual, vida maxima, endereco da vida atual)."""
-    base = chain(g, 0x0500CF40, 0x38)
-    raw = g.read(base, 128 * 8) if base else None
     found = []
-    for component in struct.unpack("<128Q", raw) if raw else ():
-        monster = rd_ptr(g, component + 0x138) if component else 0
-        name = g.read(monster + 0x2A0, 32) if monster else None
-        if not name or not name.startswith(b"em\\em") or name.startswith(b"em\\ems"):
-            continue
-        hp = rd_ptr(g, monster + 0x7670)
+    for slot, monster in large_monsters(g):
+        hp = rd_ptr(g, monster + MONSTER_HP)
         top = rd(g, hp + 0x60, "float") if hp else None
         current = rd(g, hp + 0x64, "float") if hp else None
-        if top and current is not None and 1 < top < 1e7:
-            code = name.split(b"\0")[0].decode("ascii", "replace").split("\\")[1]
-            found.append((code, current, top, hp + 0x64))
+        if top and current is not None and 1 < top < 1e7 and 0 <= current <= top:
+            mid = rd(g, chain(g, MONSTERS, slot, 0x12278, 0x1D7B8), "int32")
+            found.append(("#%s" % mid if mid is not None else "?", current, top, hp + 0x64))
+    return found
+
+
+SMALL_NAME = b"em\\ems"         # nome interno dos pequenos em [obj+0x2A0]+0xC
+CREATURE_NEXT, CREATURE_LIMIT = 0x30, 1000
+
+
+def small_monsters(g):
+    """Enderecos da vida atual dos monstros pequenos. Todos os seres do mapa ficam numa
+    lista ligada (+0x30 proximo, +0x38 anterior) que comeca em [exe+5013C50]+E58.
+    So entram os de nome "em\\ems..." com vida valida (o cacador nao esta na lista)."""
+    root = chain(g, MONSTERS, 0x0)
+    obj, seen, found = rd_ptr(g, root + MONSTER_SLOTS[0]) if root else 0, set(), []
+    while obj and obj not in seen and len(seen) < CREATURE_LIMIT:
+        seen.add(obj)
+        name = rd_ptr(g, obj + 0x2A0)
+        if name and (g.read(name + 0xC, len(SMALL_NAME)) or b"") == SMALL_NAME:
+            hp = rd_ptr(g, obj + MONSTER_HP)
+            top = rd(g, hp + 0x60, "float") if hp else None
+            current = rd(g, hp + 0x64, "float") if hp else None
+            if top and current is not None and 1 < top < 1e6 and 0 <= current <= top:
+                found.append((current, hp + 0x64))
+        obj = rd_ptr(g, obj + CREATURE_NEXT)
     return found
 
 
 def one_hit_kill(g, state):
-    for _, current, _, addr in monsters(g):
-        if current > 1:
-            wr(g, addr, "float", 1.0)
+    """So no golpe: quando a vida de um monstro cai, zera o resto. Antes a vida ia para 1
+    assim que a opcao ligava, e o monstro ja ficava "quase morto" (mancando) sem apanhar."""
+    now = time.time()
+    small = state.get("small", [])
+    if now >= state.get("next_small", 0):      # a lista dos pequenos e longa: 2x por segundo
+        state["next_small"], small = now + 0.5, [a for _, a in small_monsters(g)]
+        state["small"] = small
+    last, seen = state.get("hp", {}), {}
+    for addr in [m[3] for m in monsters(g)] + small:
+        current = rd(g, addr, "float")
+        if current is None:
+            continue
+        before = last.get(addr)
+        if before is not None and 0 < current < before and wr(g, addr, "float", 0.0):
+            current = 0.0
+        seen[addr] = current
+    state["hp"] = seen
 
 
 def _on_monster_hit(g, state, react):
@@ -404,13 +659,7 @@ def easy_capture(g, state):
 def monster_parts(g):
     """Enderecos da vida das partes comuns (nao inclui cauda cortavel)."""
     found = []
-    base = chain(g, 0x0500CF40, 0x38)
-    raw = g.read(base, 128 * 8) if base else None
-    for component in struct.unpack("<128Q", raw) if raw else ():
-        monster = rd_ptr(g, component + 0x138) if component else 0
-        name = g.read(monster + 0x2A0, 8) if monster else None
-        if not name or not name.startswith(b"em\\em") or name.startswith(b"em\\ems"):
-            continue
+    for _, monster in large_monsters(g):
         parts = rd_ptr(g, monster + 0x1D058)
         if not parts:
             continue
@@ -688,6 +937,203 @@ def lucky_vouchers(g, state):
     count = rd(g, header + LUCKY_VOUCHERS, "int32")
     if g.base <= mark < g.base + g.size and count is not None and 0 <= count < MAX_VOUCHERS:
         wr(g, header + LUCKY_VOUCHERS, "int32", MAX_VOUCHERS)
+
+
+# ------------------------------------------------- recompensas da tela de premios
+# Lista achada no jogo (Recompensas especiais da Expedicao): vagas de 40 bytes
+# [tipo exe+347E8B0][marca de item exe+2F206B0][codigo int32][quantidade int32]...
+# 40 bytes antes da 1a vaga: (1, 40, ?, ?, capacidade). Nenhum ponteiro fixo leva ate
+# ela, entao e procurada nos blocos pequenos de memoria (~1 s, numa thread).
+REWARD_VT, REWARD_ITEM = 0x347E8B0, 0x2F206B0
+REWARD_SIZE, REWARD_MULT, REWARD_MAX = 40, 10, 999
+REWARD_BLOCK = 0x40000          # a lista fica num bloco de 0x30000 bytes
+
+
+def _reward_mark(g):
+    return struct.pack("<QQ", g.base + REWARD_VT, g.base + REWARD_ITEM)
+
+
+def _reward_list(g, addr):
+    """(endereco, capacidade) se `addr` for o comeco de uma lista de recompensas."""
+    head = g.read(addr - REWARD_SIZE, REWARD_SIZE + 16) if addr else None
+    if not head or head[REWARD_SIZE:] != _reward_mark(g):
+        return None
+    step, count = struct.unpack_from("<i", head, 4)[0], struct.unpack_from("<i", head, 16)[0]
+    return (addr, count) if step == REWARD_SIZE and 1 <= count <= 4096 else None
+
+
+def _reward_scan(g, state):
+    found = []
+    try:
+        mark, mbi, addr = _reward_mark(g), t.MBI(), 0x10000
+        while addr < 0x7FFFFFFF0000:
+            if not t.k32.VirtualQueryEx(g.h, addr, ctypes.byref(mbi), ctypes.sizeof(mbi)):
+                break
+            base, size = mbi.BaseAddress or 0, mbi.RegionSize
+            if mbi.State == 0x1000 and mbi.Protect == 0x04 and mbi.Type == 0x20000 and size <= REWARD_BLOCK:
+                raw = g.read(base, size)
+                i = raw.find(mark) if raw else -1
+                while i >= 0:
+                    if _reward_list(g, base + i):
+                        found.append(base + i)
+                    i = raw.find(mark, i + REWARD_SIZE)
+            addr = base + size
+    except Exception:
+        found = []
+    finally:
+        state["lists"] = found
+        state["scanning"] = False
+
+
+# Tabelas de sorteio ("quest\rem\remData_N"): tipo exe+324C7C8 e, 0x14 bytes depois,
+# 16 codigos int32, 16 quantidades (byte) e 16 chances (byte). Ficam todas num bloco
+# grande de memoria; a 1a procura varre tudo (~30 s, numa thread), depois so o bloco.
+REM_VT, REM_TABLE, REM_ROWS = 0x324C7C8, 0x14, 16
+REM_ARENA = {}                  # pid do jogo -> bloco das tabelas (vale ate fechar o jogo)
+
+
+def _rem_scan(g, state):
+    tables, arena = [], REM_ARENA.get(g.pid)
+    try:
+        vt = struct.pack("<Q", g.base + REM_VT)
+        mbi, addr, bases = t.MBI(), 0x10000, set()
+        while addr < 0x7FFFFFFF0000:
+            if not t.k32.VirtualQueryEx(g.h, addr, ctypes.byref(mbi), ctypes.sizeof(mbi)):
+                break
+            base, size = mbi.BaseAddress or 0, mbi.RegionSize
+            if mbi.State == 0x1000 and mbi.Protect == 0x04 and size < 0x40000000 \
+                    and (not arena or mbi.AllocationBase == arena):
+                raw = g.read(base, size)
+                i = raw.find(vt) if raw else -1
+                while i >= 0:
+                    rows = _rem_rows(raw, i + REM_TABLE)
+                    if rows:
+                        tables.append(rows)
+                        bases.add(mbi.AllocationBase)
+                    i = raw.find(vt, i + 8)
+            addr = base + size
+        if len(bases) == 1:
+            REM_ARENA[g.pid] = bases.pop()
+    except Exception:
+        tables = []
+    finally:
+        state["tables"] = tables
+        state["scanning"] = False
+
+
+def _rem_rows(raw, at):
+    """[(codigo, quantidade)] de uma tabela de sorteio, ou None se nao parecer uma."""
+    if at + REM_ROWS * 6 > len(raw):
+        return None
+    ids = struct.unpack_from("<%di" % REM_ROWS, raw, at)
+    qty = raw[at + 4 * REM_ROWS:at + 5 * REM_ROWS]
+    pct = raw[at + 5 * REM_ROWS:at + 6 * REM_ROWS]
+    used = [k for k in range(REM_ROWS) if ids[k]]
+    if not used or any(not 0 < ids[k] < 5000 or not 1 <= qty[k] <= 99 for k in used):
+        return None
+    if not 90 <= sum(pct[k] for k in used) <= 110:
+        return None
+    return [(ids[k], qty[k]) for k in used]
+
+
+def _best_tables(tables, present):
+    """Para cada item da tela, as tabelas que mais batem com o que saiu (codigos e
+    quantidades). Assim uma pedra comum nao puxa a tabela de outro monstro."""
+    ids = {item for item, _ in present}
+    chosen = []
+    for item in ids:
+        best, picks = None, []
+        for rows in tables:
+            if any(i == item for i, _ in rows):
+                score = (len(ids & {i for i, _ in rows}), len(present & set(rows)))
+                if best is None or score > best:
+                    best, picks = score, [rows]
+                elif score == best:
+                    picks.append(rows)
+        for rows in picks:
+            if rows not in chosen:
+                chosen.append(rows)
+    return chosen
+
+
+def all_rewards(g, state):
+    """Na tela de recompensas, coloca nas vagas vazias todo item das tabelas de sorteio
+    usadas que nao saiu. Itens ja vistos na tela (mesmo depois de pegos) nao voltam."""
+    now = time.time()
+    if now < state.get("next", 0) or state.get("scanning"):
+        return
+    state["next"] = now + 0.5
+    rem = state.setdefault("rem", {})
+    if "tables" not in rem:
+        rem["scanning"] = state["scanning"] = True
+        threading.Thread(target=lambda: (_rem_scan(g, rem), state.update(scanning=False)),
+                         daemon=True).start()
+        return
+    lists = state.setdefault("lists", {})
+    found = [x for x in map(lambda a: _reward_list(g, a), lists.get("lists", ())) if x]
+    if not found:
+        if not lists.get("scanning") and now >= lists.get("next_scan", 0):
+            lists["scanning"], lists["next_scan"] = True, now + 5
+            threading.Thread(target=_reward_scan, args=(g, lists), daemon=True).start()
+        return
+    seen = state.setdefault("seen", {})
+    for addr, count in found:
+        raw = g.read(addr, count * REWARD_SIZE)
+        if not raw:
+            continue
+        slots = [struct.unpack_from("<ii", raw, k * REWARD_SIZE + 16) for k in range(count)]
+        present = {(i, q) for i, q in slots if i > 0 and q > 0}
+        if not present:
+            seen.pop(addr, None)                 # tela vazia: a proxima e outra
+            state.pop("reread", None)
+            continue
+        if addr not in seen and not state.get("reread"):
+            # tela nova: rele as tabelas antes (a missao pode ter carregado outras)
+            state["reread"] = True
+            rem.pop("tables", None)
+            return
+        known = seen.setdefault(addr, set())
+        known |= {i for i, _ in present}
+        empty = [k for k, (i, _) in enumerate(slots) if i <= 0]
+        for rows in _best_tables(rem["tables"], present):
+            template = next((k for k, (i, _) in enumerate(slots) if i in {r for r, _ in rows}), None)
+            for item, qty in rows:
+                if item in known or not empty or template is None:
+                    continue
+                slot = bytearray(raw[template * REWARD_SIZE:(template + 1) * REWARD_SIZE])
+                struct.pack_into("<ii", slot, 16, item, qty)
+                k = empty.pop(0)
+                if g.write(addr + k * REWARD_SIZE, bytes(slot)):
+                    known.add(item)
+
+
+def reward_bonus(g, state):
+    """Multiplica por 10 cada item que aparece na tela de recompensas (uma vez por item).
+    Ligar na tela de premios, antes de pegar os itens."""
+    now = time.time()
+    if now < state.get("next", 0):
+        return
+    state["next"] = now + 0.5
+    lists = [x for x in map(lambda a: _reward_list(g, a), state.get("lists", ())) if x]
+    if not lists:
+        if not state.get("scanning") and now >= state.get("next_scan", 0):
+            state["scanning"], state["next_scan"] = True, now + 5
+            threading.Thread(target=_reward_scan, args=(g, state), daemon=True).start()
+        return
+    done = state.setdefault("done", {})
+    for addr, count in lists:
+        raw = g.read(addr, count * REWARD_SIZE)
+        if not raw:
+            continue
+        for k in range(count):
+            slot = addr + k * REWARD_SIZE
+            item, qty = struct.unpack_from("<ii", raw, k * REWARD_SIZE + 16)
+            if item <= 0 or qty <= 0:
+                done.pop(slot, None)
+            elif done.get(slot) != (item, qty) and qty < REWARD_MAX:
+                new = min(qty * REWARD_MULT, REWARD_MAX)
+                if wr(g, slot + 20, "int32", new):
+                    done[slot] = (item, new)
 
 
 # ------------------------------------------------- vindos da tabela .CT (so dados)
@@ -1085,7 +1531,7 @@ def tailraiders(g, state):
 
 # opcoes que gravam coisas que ficam no save: a janela faz copia do save antes de ligar
 SAVE_TOGGLES = {"CTRL+NUM3", "CTRL+NUM8", "CTRL+NUM9", "CTRL+F6", "ALT+F5",
-                "ALT+INSERT", "ALT+DELETE", "CTRL+F1", "CTRL+F2", "CTRL+F10", "ALT+F9", "CTRL+NUM0", "ALT+F10", "CTRL+NUM5"}
+                "ALT+INSERT", "ALT+DELETE", "CTRL+F1", "CTRL+F2", "CTRL+F10", "ALT+F9", "CTRL+NUM0", "ALT+F10", "CTRL+NUM5", "CTRL+F5", "CTRL+F4"}
 
 
 # ------------------------------------------------------------------ lista
@@ -1097,13 +1543,13 @@ def show_monsters(g, state):
 # funcao None = ainda nao disponivel.
 NUM = [
     ("Num 1", "NUM1", "Infinite Health", "Vida infinita", health, "toggle"),
-    ("Num -", "NUMMINUS", "God Mode/Ignore Hits", "Modo deus/Ignorar golpes", None, None),
+    ("Num -", "NUMMINUS", "God Mode (No Damage)", "Modo deus (sem dano)", god_mode, "toggle"),
     ("Num 2", "NUM2", "Infinite Stamina", "Stamina infinita", stamina, "toggle"),
     ("Num 3", "NUM3", "Max Sharpness", "Nitidez no máximo", sharpness, "toggle"),
     ("Num 4", "NUM4", "Infinite Item Pouch Items", "Itens da bolsa infinitos", infinite_pouch, "toggle"),
     ("Num 5", "NUM5", "Infinite Slinger Ammo", "Munição do estilingue infinita", infinite_slinger, "toggle"),
     ("Num 6", "NUM6", "Mantles No Cooldown", "Mantos sem recarga", mantle_no_cooldown, "toggle"),
-    ("Num 7", "NUM7", "Set Game Speed", "Velocidade do jogo", None, None),
+    ("Num 7", "NUM7", "Set Game Speed", "Velocidade do jogo", game_speed, "toggle"),
     ("Num 8", "NUM8", "One Hit Destroy Body Parts", "Quebrar partes em um golpe", break_parts, "toggle"),
     ("Num 9", "NUM9", "One Hit Wound (Easy Capture)", "Ferir em um golpe (captura fácil)", easy_capture, "toggle"),
     ("Num 0", "NUM0", "One Hit Kill", "Abate em um golpe", one_hit_kill, "toggle"),
@@ -1131,8 +1577,8 @@ EXTRA = [
     ("Ctrl+F1", "CTRL+F1", "Research Point Multiplier", "Multiplicador de pontos de pesquisa", research_multiplier, "toggle"),
     ("Ctrl+F2", "CTRL+F2", "Hunter Exp Multiplier", "Multiplicador de XP de caçador", hunter_xp_multiplier, "toggle"),
     ("Ctrl+F3", "CTRL+F3", "Damage Multiplier", "Multiplicador de dano", damage_multiplier, "toggle"),
-    ("Ctrl+F4", "CTRL+F4", "Get All Rewards (Normal+Rare)", "Todas as recompensas", None, None),
-    ("Ctrl+F5", "CTRL+F5", "10x Bonus/Expedition Rewards", "Recompensas bônus 10x", None, None),
+    ("Ctrl+F4", "CTRL+F4", "Get All Rewards (Normal+Rare)", "Todas as recompensas", all_rewards, "toggle"),
+    ("Ctrl+F5", "CTRL+F5", "10x Bonus/Expedition Rewards", "Recompensas bônus 10x", reward_bonus, "toggle"),
     ("Ctrl+F6", "CTRL+F6", "Max Monster Research Level", "Pesquisa de monstros no máximo", monster_research, "toggle"),
     ("Ctrl+F7", "CTRL+F7", "Infinite Mantles Duration", "Mantos com duração infinita", mantle_duration, "toggle"),
     ("Ctrl+F8", "CTRL+F8", "Infinite Resource Gathering", "Coleta infinita", gathering, "toggle"),
@@ -1169,7 +1615,8 @@ COLUMNS = [NUM, EXTRA, WEAPONS]
 # opcoes com um numero escolhido na janela: tecla -> (padrao, minimo, maximo)
 VALUES = {"CTRL+F1": (2.0, 1.0, 100.0), "CTRL+F3": (2.0, 1.0, 100.0),
           "CTRL+F11": (2.0, 1.0, 100.0), "CTRL+F2": (2.0, 1.0, 100.0),
-          "CTRL+F10": (2.0, 1.0, 100.0), "NUMPLUS": (5.0, 1.0, 20.0)}
+          "CTRL+F10": (2.0, 1.0, 100.0), "NUMPLUS": (5.0, 1.0, 20.0),
+          "NUM7": (2.0, 0.1, 10.0)}
 
 # chamadas ao desligar a opcao (desfazem o que ela mudou)
-UNDO = {"CTRL+F8": gathering_off, "CTRL+NUMPLUS": scoutfly_power_up_off, "CTRL+NUM5": crafting_off, "ALT+NUMMINUS": hbg_rapid_fire_off, "NUMDOT": _restore, "NUMPLUS": _restore, "ALT+NUMPLUS": _restore}
+UNDO = {"NUM7": game_speed_off, "NUMMINUS": god_mode_off, "CTRL+F8": gathering_off, "CTRL+NUMPLUS": scoutfly_power_up_off, "CTRL+NUM5": crafting_off, "ALT+NUMMINUS": hbg_rapid_fire_off, "NUMDOT": _restore, "NUMPLUS": _restore, "ALT+NUMPLUS": _restore}

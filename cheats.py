@@ -609,9 +609,100 @@ def small_monsters(g):
     return found
 
 
+# One Hit Kill so nos golpes do cacador: a funcao de dano exe+1CC5F80 (FUN_DEAL_DAMAGE do
+# HunterPie, que a conta como dano do jogador local) recebe o monstro atingido em rcx.
+# Briga entre monstros, veneno e o Palico nao passam por ela (testado em 2026-12-16).
+# Um desvio no inicio anota cada alvo num anel de 16 numa pagina reservada; o trainer zera
+# a vida de quem foi anotado. Inicio: sub rsp,68 / cmp dword [rcx+12280],0F / jne ...
+HIT_FIND = "48 83 EC 68 83 B9 80 22 01 00 0F 75 59 8B 84 24 B0 00 00 00"
+HIT_LEN, HIT_RING, HIT_STEP = 11, 16, 32
+HIT_FILE = os.path.join(HERE, "patch_ligado_golpe.json")
+HIT_STUB = {}                   # pid do jogo -> (desvio, pagina): reaproveitados ao religar
+
+
+def _hit_stub(stub, entry, data, orig):
+    """Anota rcx (alvo) em data+10+n*32 e conta em [data]; refaz o inicio e volta."""
+    code = (b"\x49\xBB" + struct.pack("<Q", data)   # mov r11,data
+            + b"\x49\x8B\x03"                       # mov rax,[r11]
+            + b"\x49\x89\xC2"                       # mov r10,rax
+            + b"\x41\x83\xE2\x0F"                   # and r10d,15
+            + b"\x41\xC1\xE2\x05"                   # shl r10d,5
+            + b"\x4D\x01\xDA"                       # add r10,r11
+            + b"\x49\x89\x4A\x10"                   # mov [r10+10],rcx
+            + b"\x49\xFF\x03"                       # inc qword [r11]
+            + orig)                                 # sub rsp,68 / cmp [rcx+12280],0F
+    return code + _jmp(stub + len(code), entry + HIT_LEN)
+
+
+def _hit_data(g, entry):
+    """Pagina das anotacoes, lida do desvio para onde o inicio da funcao salta."""
+    raw = g.read(entry, 5)
+    if not raw or raw[0] != 0xE9:
+        return 0
+    head = g.read(entry + 5 + struct.unpack("<i", raw[1:])[0], 10)
+    return struct.unpack_from("<Q", head, 2)[0] if head and head[:2] == b"\x49\xBB" else 0
+
+
+def _hit_install(g, state):
+    adopted = _adopt(g, HIT_FILE)
+    if adopted:
+        state["edits"] = adopted
+    else:
+        entry = g.find_code(HIT_FIND)
+        orig = g.read(entry, HIT_LEN) if entry else None
+        if not orig:
+            state["failed"] = True
+            return
+        stub, data = HIT_STUB.get(g.pid, (0, 0))
+        code = _hit_stub(stub, entry, data, orig) if stub else b""
+        if not stub or g.read(stub, len(code)) != code:
+            stub = g.alloc_near() or g.find_cave(0x80)
+            data = t.k32.VirtualAllocEx(g.h, None, 0x1000, 0x3000, 0x04) if stub else 0
+            if not data or not g.write_code(stub, _hit_stub(stub, entry, data, orig)):
+                state["failed"] = True
+                return
+            HIT_STUB[g.pid] = (stub, data)
+        edit = (entry, orig, _jmp(entry, stub) + b"\x90" * (HIT_LEN - 5))
+        if not g.write_code(entry, edit[2]):
+            state["failed"] = True
+            return
+        state["edits"] = [edit]
+        _remember(g, [edit], HIT_FILE)
+    state["data"] = _hit_data(g, state["edits"][0][0])
+    state["count"] = rd(g, state["data"], "int64") if state["data"] else None
+
+
 def one_hit_kill(g, state):
-    """So no golpe: quando a vida de um monstro cai, zera o resto. Antes a vida ia para 1
-    assim que a opcao ligava, e o monstro ja ficava "quase morto" (mancando) sem apanhar."""
+    """Zera a vida do monstro (grande ou pequeno) que o cacador acabou de acertar.
+    Se o desvio nao puder ser gravado, volta ao jeito antigo (qualquer queda de vida)."""
+    if not state.get("edits") and not state.get("failed"):
+        _hit_install(g, state)
+    data = state.get("data")
+    if not data:
+        _kill_on_hp_drop(g, state)
+        return
+    count = rd(g, data, "int64")
+    if count is None:
+        return
+    done = state.get("count")
+    done = count if done is None or done > count else done
+    for n in range(max(done, count - HIT_RING), count):
+        target = rd_ptr(g, data + 0x10 + (n % HIT_RING) * HIT_STEP)
+        hp = rd_ptr(g, target + MONSTER_HP) if target else 0
+        top = rd(g, hp + 0x60, "float") if hp else None
+        current = rd(g, hp + 0x64, "float") if hp else None
+        if top and current and 1 < top < 1e7 and 0 < current <= top:
+            wr(g, hp + 0x64, "float", 0.0)
+    state["count"] = count
+
+
+def one_hit_kill_off(g, state):
+    _patch_off(g, state, HIT_FILE)
+    state.pop("data", None)
+
+
+def _kill_on_hp_drop(g, state):
+    """Jeito antigo: quando a vida de um monstro cai (por qualquer motivo), zera o resto."""
     now = time.time()
     small = state.get("small", [])
     if now >= state.get("next_small", 0):      # a lista dos pequenos e longa: 2x por segundo
@@ -947,6 +1038,7 @@ def lucky_vouchers(g, state):
 REWARD_VT, REWARD_ITEM = 0x347E8B0, 0x2F206B0
 REWARD_SIZE, REWARD_MULT, REWARD_MAX = 40, 10, 999
 REWARD_BLOCK = 0x40000          # a lista fica num bloco de 0x30000 bytes
+REWARD_RESCAN = 3               # s entre buscas: a lista so existe com a tela aberta
 
 
 def _reward_mark(g):
@@ -987,33 +1079,55 @@ def _reward_scan(g, state):
 
 # Tabelas de sorteio ("quest\rem\remData_N"): tipo exe+324C7C8 e, 0x14 bytes depois,
 # 16 codigos int32, 16 quantidades (byte) e 16 chances (byte). Ficam todas num bloco
-# grande de memoria; a 1a procura varre tudo (~30 s, numa thread), depois so o bloco.
+# de memoria de 4 MB; a 1a procura le so os blocos desse tamanho (~1 s, numa thread).
 REM_VT, REM_TABLE, REM_ROWS = 0x324C7C8, 0x14, 16
 REM_ARENA = {}                  # pid do jogo -> bloco das tabelas (vale ate fechar o jogo)
 
 
+REM_BLOCK = 0x400000            # o bloco das tabelas e um dos ~80 blocos de 4 MB do jogo
+
+
+def _rem_regions(g):
+    """[(base, tamanho, bloco)] das regioes de leitura e escrita do jogo."""
+    regions, mbi, addr = [], t.MBI(), 0x10000
+    while addr < 0x7FFFFFFF0000:
+        if not t.k32.VirtualQueryEx(g.h, addr, ctypes.byref(mbi), ctypes.sizeof(mbi)):
+            break
+        base, size = mbi.BaseAddress or 0, mbi.RegionSize
+        if mbi.State == 0x1000 and mbi.Protect == 0x04 and size < 0x40000000:
+            regions.append((base, size, mbi.AllocationBase or 0))
+        addr = base + size
+    return regions
+
+
 def _rem_scan(g, state):
-    tables, arena = [], REM_ARENA.get(g.pid)
+    """Le as tabelas de sorteio. Ordem: o bloco ja conhecido; senao os blocos de 4 MB
+    (menos de 1 s); so se nada aparecer, toda a memoria (~30 s)."""
+    tables = []
     try:
         vt = struct.pack("<Q", g.base + REM_VT)
-        mbi, addr, bases = t.MBI(), 0x10000, set()
-        while addr < 0x7FFFFFFF0000:
-            if not t.k32.VirtualQueryEx(g.h, addr, ctypes.byref(mbi), ctypes.sizeof(mbi)):
-                break
-            base, size = mbi.BaseAddress or 0, mbi.RegionSize
-            if mbi.State == 0x1000 and mbi.Protect == 0x04 and size < 0x40000000 \
-                    and (not arena or mbi.AllocationBase == arena):
+        regions = _rem_regions(g)
+        arena = REM_ARENA.get(g.pid)
+        passes = [[r for r in regions if r[2] == arena]] if arena else []
+        passes.append([r for r in regions if r[0] == r[2] and r[1] == REM_BLOCK])
+        passes.append(regions)
+        if state.get("full"):
+            passes = [regions]
+        for regs in passes:
+            bases = set()
+            for base, size, alloc in regs:
                 raw = g.read(base, size)
                 i = raw.find(vt) if raw else -1
                 while i >= 0:
                     rows = _rem_rows(raw, i + REM_TABLE)
                     if rows:
                         tables.append(rows)
-                        bases.add(mbi.AllocationBase)
+                        bases.add(alloc)
                     i = raw.find(vt, i + 8)
-            addr = base + size
-        if len(bases) == 1:
-            REM_ARENA[g.pid] = bases.pop()
+            if tables:
+                if len(bases) == 1:
+                    REM_ARENA[g.pid] = bases.pop()
+                break
     except Exception:
         tables = []
     finally:
@@ -1053,6 +1167,13 @@ def _best_tables(tables, present):
         for rows in picks:
             if rows not in chosen:
                 chosen.append(rows)
+    # as outras tabelas do mesmo monstro (partes quebradas, captura, itens raros como
+    # a joia): mais da metade dos itens dela ja esta na tela. Tabelas de outras missoes
+    # que so dividem uma pedra ou esfera ficam de fora.
+    for rows in tables:
+        shared = len(ids & {i for i, _ in rows})
+        if shared >= 2 and shared * 2 > len(rows) and rows not in chosen:
+            chosen.append(rows)
     return chosen
 
 
@@ -1073,19 +1194,25 @@ def all_rewards(g, state):
     found = [x for x in map(lambda a: _reward_list(g, a), lists.get("lists", ())) if x]
     if not found:
         if not lists.get("scanning") and now >= lists.get("next_scan", 0):
-            lists["scanning"], lists["next_scan"] = True, now + 5
+            lists["scanning"], lists["next_scan"] = True, now + REWARD_RESCAN
             threading.Thread(target=_reward_scan, args=(g, lists), daemon=True).start()
         return
     seen = state.setdefault("seen", {})
+    screens = []
     for addr, count in found:
         raw = g.read(addr, count * REWARD_SIZE)
-        if not raw:
-            continue
+        if raw:
+            screens.append((addr, raw, count))
+    if not any(struct.unpack_from("<i", raw, k * REWARD_SIZE + 16)[0] > 0
+               for _, raw, count in screens for k in range(count)):
+        state.pop("reread", None)                # todas vazias: a proxima tela e outra
+        state.pop("tried_full", None)
+        rem.pop("full", None)
+    for addr, raw, count in screens:
         slots = [struct.unpack_from("<ii", raw, k * REWARD_SIZE + 16) for k in range(count)]
         present = {(i, q) for i, q in slots if i > 0 and q > 0}
         if not present:
-            seen.pop(addr, None)                 # tela vazia: a proxima e outra
-            state.pop("reread", None)
+            seen.pop(addr, None)
             continue
         if addr not in seen and not state.get("reread"):
             # tela nova: rele as tabelas antes (a missao pode ter carregado outras)
@@ -1095,7 +1222,13 @@ def all_rewards(g, state):
         known = seen.setdefault(addr, set())
         known |= {i for i, _ in present}
         empty = [k for k, (i, _) in enumerate(slots) if i <= 0]
-        for rows in _best_tables(rem["tables"], present):
+        chosen = _best_tables(rem["tables"], present)
+        if not chosen and not state.get("tried_full"):
+            # nenhuma tabela dos blocos de 4 MB bate com a tela: procura em toda a memoria
+            state["tried_full"], rem["full"] = True, True
+            rem.pop("tables", None)
+            return
+        for rows in chosen:
             template = next((k for k, (i, _) in enumerate(slots) if i in {r for r, _ in rows}), None)
             for item, qty in rows:
                 if item in known or not empty or template is None:
@@ -1117,7 +1250,7 @@ def reward_bonus(g, state):
     lists = [x for x in map(lambda a: _reward_list(g, a), state.get("lists", ())) if x]
     if not lists:
         if not state.get("scanning") and now >= state.get("next_scan", 0):
-            state["scanning"], state["next_scan"] = True, now + 5
+            state["scanning"], state["next_scan"] = True, now + REWARD_RESCAN
             threading.Thread(target=_reward_scan, args=(g, state), daemon=True).start()
         return
     done = state.setdefault("done", {})
@@ -1619,4 +1752,4 @@ VALUES = {"CTRL+F1": (2.0, 1.0, 100.0), "CTRL+F3": (2.0, 1.0, 100.0),
           "NUM7": (2.0, 0.1, 10.0)}
 
 # chamadas ao desligar a opcao (desfazem o que ela mudou)
-UNDO = {"NUM7": game_speed_off, "NUMMINUS": god_mode_off, "CTRL+F8": gathering_off, "CTRL+NUMPLUS": scoutfly_power_up_off, "CTRL+NUM5": crafting_off, "ALT+NUMMINUS": hbg_rapid_fire_off, "NUMDOT": _restore, "NUMPLUS": _restore, "ALT+NUMPLUS": _restore}
+UNDO = {"NUM0": one_hit_kill_off, "NUM7": game_speed_off, "NUMMINUS": god_mode_off, "CTRL+F8": gathering_off, "CTRL+NUMPLUS": scoutfly_power_up_off, "CTRL+NUM5": crafting_off, "ALT+NUMMINUS": hbg_rapid_fire_off, "NUMDOT": _restore, "NUMPLUS": _restore, "ALT+NUMPLUS": _restore}

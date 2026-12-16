@@ -55,12 +55,13 @@ It installs PyInstaller into a separate folder (`.build`) and creates `dist\MHW-
 ### How to use some options
 
 - **Game Speed (Num 7):** pick 0.1 to 10 in the field next to it. Turning it off goes back to 1.
-- **Get All Rewards (Ctrl+F4):** turn it on before the quest ends (the first table search takes about
-  30 s after opening the trainer). Items that were not rolled are added to the reward list and show up
-  in the "Take All" confirmation, not in the grid.
-- **10x Rewards (Ctrl+F5):** turn it on at the reward screen before taking the items. The screen still
+- **Get All Rewards (Ctrl+F4):** turn it on during the hunt or at the reward screen (it needs about
+  1 s). Items that were not rolled, including the monster's rare ones, are added to the reward list and
+  show up in the "Take All" confirmation, not in the grid.
+- **10x Rewards (Ctrl+F5):** turn it on during the hunt or at the reward screen, before taking the items. The screen still
   shows ×1, but the item box receives 10 times more.
-- **One Hit Kill (Num 0):** monsters stay normal until they are hit; the first hit kills.
+- **One Hit Kill (Num 0):** monsters stay normal until **you** hit them; your first hit kills.
+  Damage from other monsters (turf wars), poison or your Palico does not trigger it.
 
 ### Not working yet
 
@@ -75,7 +76,7 @@ These 3 options appear greyed out in the window, with "soon". They still **do no
 ## Safety
 
 - Before the first save change, the trainer copies the save to the `backup_save_<date>` folder.
-- "Forge without requirements" and "God mode" change game code (in memory only). When turning
+- "Forge without requirements", "God mode" and "One Hit Kill" change game code (in memory only). When turning
   off the option or closing the trainer via X, the original bytes return. If the trainer closes unexpectedly,
   the next run undoes the patch when opening on the same game session.
 - "Game speed" redirects the clock the game reads. When turned off, the speed goes back to 1; the small

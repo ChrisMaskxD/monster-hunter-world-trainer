@@ -7,6 +7,13 @@ Português/English window, 60 options (57 working), and hotkeys that work inside
 > Some options modify the save file (zenny, rank, research...). They may trigger Steam
 > achievements. The trainer makes a **backup of the save** before the first change.
 
+| Forge (dark) | Parchment (light) |
+|---|---|
+| ![Trainer window, Forge theme](docs/screenshot-forge.png) | ![Trainer window, Parchment theme](docs/screenshot-parchment.png) |
+
+*Screenshots without the game's artwork. On your PC, the header shows the artwork your Steam
+already has (see below).*
+
 Python trainer for **Monster Hunter: World** (Steam build 421810). PT/EN window,
 60 options (57 working), in-game hotkeys. **Offline use only.** The save file is backed up
 before any persistent edit.

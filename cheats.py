@@ -839,9 +839,33 @@ def set_item_box(g, value):
     return len(targets)
 
 
+MONSTER_XP_GAIN, MONSTER_XP_MAX = 20_000, 1_000_000
+
+
+def _multiply_monster_xp(g, state, factor):
+    """Multiplica os pontos de pesquisa que cada monstro ganha. O nivel e o jogo que sobe."""
+    found = _research(g)
+    if not found:
+        state.pop("monsters", None)
+        return
+    base, _, xps = found
+    before, now = state.get("monsters"), list(xps)
+    if before and before[0] == base:
+        gains = [new - old for old, new in zip(before[1], xps)]
+        # ponto que diminui ou salto enorme: e outro save, so recomeca a contagem
+        if all(0 <= gain < MONSTER_XP_GAIN for gain in gains):
+            for k, gain in enumerate(gains):
+                total = min(xps[k] + gain * (factor - 1), MONSTER_XP_MAX)
+                if total > xps[k] and wr(g, base + RESEARCH_XP + 4 * k, "float", total):
+                    now[k] = rd(g, base + RESEARCH_XP + 4 * k, "float") or total
+    state["monsters"] = (base, now)
+
+
 def research_multiplier(g, state):
+    """Pontos de pesquisa para gastar e pontos de pesquisa de cada monstro."""
     factor = state.pop("value", None) or state.get("_factor", 2.0)
     state["_factor"] = factor
+    _multiply_monster_xp(g, state, factor)
     header = save_header(g)
     now = rd(g, header + 0x98, "int32") if header else None
     # o jogo aceita mais de 9.999.999 pontos; o limite aqui e so de seguranca
@@ -1460,29 +1484,46 @@ RESEARCH, RESEARCH_XP, RESEARCH_LEVEL, ICEBORNE_FIRST = 0xF4EA8, 0x1000, 0x1200,
 # conferidos nas imagens da tela de pesquisa (indice: teto)
 RESEARCH_CAPS = {10: 7, 11: 7, 13: 7,   # Rathian Rosa, Rathalos Celeste, Diablos Negro
                  16: 7, 17: 7, 18: 7,   # Kushala, Lunastra, Teostra
-                 19: 4, 20: 4, 25: 4,   # Lavasioth, Deviljho, Nergigante
-                 22: 7, 37: 7, 39: 4}   # Uragaan, Dodogama, Bazelgeuse
+                 19: 7, 20: 4, 25: 4,   # Lavasioth, Deviljho, Nergigante
+                 22: 7, 37: 7, 39: 4,   # Uragaan, Dodogama, Bazelgeuse
+                 33: 9, 36: 4, 14: 9,   # Great Girros, Vaal Hazak, Kirin
+                 38: 7, 23: 4}          # Kulve Taroth, Leshen
+# as estrelas roxas (Rank Mestre) podem aparecer so depois: o Lavasioth mostrava 4
+# estrelas no nivel 3 e passou a mostrar 7
+# chegaram a 9 so jogando (save de 2026-12-19); 9 e o maior nivel da tela (3 x 3 estrelas)
+RESEARCH_CAPS.update(dict.fromkeys(
+    (0, 1, 7, 9, 12, 21, 24, 27, 28, 29, 30, 31, 32, 34, 35), 9))
+# sem teto conferido (ficam como estao): Zorah Magdaros 4, Behemoth 15,
+# Xeno'jiiva 26, Leshen Anciao 51
 
 
 def research_cap(index):
     return 4 if index >= ICEBORNE_FIRST else RESEARCH_CAPS.get(index)
 
 
-def monster_research(g, state):
+def _research(g):
+    """(endereco, niveis, pontos) dos 128 monstros, ou None se o formato nao bater."""
     header = save_header(g)
     if header is None:
-        return
+        return None
     base = header + RESEARCH
     levels = g.read(base + RESEARCH_LEVEL, 128 * 4)
     xps = g.read(base + RESEARCH_XP, 128 * 4)
     if not levels or not xps:
-        return
-    levels = struct.unpack("<128i", levels)
-    xps = struct.unpack("<128f", xps)
+        return None
+    levels, xps = struct.unpack("<128i", levels), struct.unpack("<128f", xps)
     if any(not 0 <= lv <= 9 for lv in levels) or any(not 0 <= xp < 1e7 for xp in xps):
-        return      # formato diferente do esperado: nada e escrito
+        return None
+    return base, levels, xps
+
+
+def monster_research(g, state):
+    """Pesquisa no maximo para todos os monstros que ja tem alguma (os pequenos tem 0)."""
+    found = _research(g)
+    if not found:
+        return
+    base, levels, xps = found
     for k, (lv, xp) in enumerate(zip(levels, xps)):
-        # so monstros que ja tem pesquisa (os pequenos ficam com 0)
         cap = research_cap(k)
         if cap and (lv > 0 or xp > 0) and lv < cap:
             wr(g, base + RESEARCH_LEVEL + 4 * k, "int32", cap)
@@ -1633,38 +1674,78 @@ def no_deviation(g, state):
     _override(g, state, DEVIATION, lambda orig: 0, kinds=(12, 13))
 
 
-# Tailraiders (Safari): membros das equipes no save. Antes do nome (32 bytes) ficam
-# 3 int32: caca, coleta, pesquisa; em nome+0x80 fica o papel (1 e 3 = membros
-# principais, 4 = acompanhante de tribo). O Dante do usuario tem 10 = valor aceito.
-# 4 blocos de 0x540 bytes: 3 equipes salvas (mostradas na tela) + a equipe em Safari;
-# 3 membros por bloco, a cada 0x1B0 bytes.
-TAILRAIDERS = tuple(0x1035B4 + 0x540 * b + 0x1B0 * m for b in range(4) for m in range(3))
-TAILRAIDER_MAX = 10
+# Uniao do Amigato com as tribos (tela Palico Unity): XP em 7 int32 depois das engenhocas.
+# Na ordem: Bugtrappers, Protectors, Troupers, Plunderers, Gajalaka, ? (0 no save do
+# usuario) e Tailraider Monsters. Nivel 10 = 2100 (conferido na tela em 2026-12-19).
+UNITY, UNITY_COUNT, UNITY_MAX_XP = 0x1026A0, 7, 2100
 
 
-def tailraiders(g, state):
-    header = save_header(g)
-    if header is None:
+def palico_unity(g, state):
+    """Uniao no maximo, so para as tribos que o Amigato ja conhece (XP maior que 0)."""
+    if not palico_found(g):
         return
-    for name_off in TAILRAIDERS:
-        raw = g.read(header + name_off - 0xC, 0xC + 0x84)
-        if not raw:
-            continue
-        stats = struct.unpack_from("<3i", raw, 0)
-        name = raw[0xC:0xC + 32].split(b"\0")[0]
-        role = struct.unpack_from("<i", raw, 0xC + 0x80)[0]
-        if not name or not name.isascii() or not name.decode().isprintable():
-            continue
-        if role not in (1, 3) or any(not 0 <= s <= TAILRAIDER_MAX for s in stats):
-            continue
-        for k, s in enumerate(stats):
-            if s < TAILRAIDER_MAX:
-                wr(g, header + name_off - 0xC + 4 * k, "int32", TAILRAIDER_MAX)
+    base = save_header(g) + UNITY
+    raw = g.read(base, 4 * UNITY_COUNT)
+    if not raw:
+        return
+    values = struct.unpack("<%di" % UNITY_COUNT, raw)
+    if any(not 0 <= v <= UNITY_MAX_XP for v in values):
+        return      # formato diferente do esperado: nada e escrito
+    for k, value in enumerate(values):
+        if 0 < value < UNITY_MAX_XP:
+            wr(g, base + 4 * k, "int32", UNITY_MAX_XP)
+
+
+# Dicas de tesouro (Pawswap): um registro por regiao, a cada 0x40 bytes, na mesma ordem da
+# uniao com as tribos. +8 dica nova, +C dica aberta (indice do tesouro, -1 = nenhuma),
+# +10 etapa da dica e +14 tesouros achados (um bit cada; aqui nunca escrevemos, porque
+# ha conquistas da Steam por achar tesouros). Testado no jogo em 2026-12-19: com a dica
+# aberta assim, o tesouro 4 da Ancient Forest foi desenterrado e contado.
+TIPS, TIP_SIZE, TIP_REGIONS, TREASURES = 0x269860, 0x40, 6, 10
+TIP_WAIT = 3.0                  # segundos parado antes de abrir a proxima
+
+
+def _next_tip(new, active, stage, found):
+    """Indice do proximo tesouro a abrir, ou None se nao ha o que fazer."""
+    if not (-1 <= new < TREASURES and -1 <= active < TREASURES and -1 <= stage < TREASURES
+            and 0 <= found < 1 << TREASURES):
+        return None             # formato diferente do esperado
+    if new != -1 or (active != -1 and not found >> active & 1):
+        return None             # ja ha uma dica esperando
+    return next((k for k in range(TREASURES) if not found >> k & 1), None)
+
+
+def treasure_tips(g, state):
+    """Abre a dica do proximo tesouro nas regioes sem dica aberta, so das tribos conhecidas."""
+    header = save_header(g)
+    raw = g.read(header + TIPS, TIP_SIZE * TIP_REGIONS) if header else None
+    unity = g.read(header + UNITY, 4 * TIP_REGIONS) if header else None
+    if not raw or not unity:
+        state.clear()
+        return
+    unity = struct.unpack("<%di" % TIP_REGIONS, unity)
+    if len({raw[TIP_SIZE * r:TIP_SIZE * r + 8] for r in range(TIP_REGIONS)}) != 1 or \
+            any(not 0 <= xp <= UNITY_MAX_XP for xp in unity):
+        return                  # formato diferente do esperado: nada e escrito
+    # o jogo fecha a dica e conta o tesouro em passos: so agir com tudo parado
+    now = time.time()
+    if state.get("raw") != raw or state.get("header") != header:
+        state.update(raw=raw, header=header, since=now)
+        return
+    if now - state["since"] < TIP_WAIT:
+        return
+    for r in range(TIP_REGIONS):
+        tip = _next_tip(*struct.unpack_from("<4i", raw, TIP_SIZE * r + 8))
+        if tip is not None and unity[r] > 0:
+            base = header + TIPS + TIP_SIZE * r
+            wr(g, base + 0x10, "int32", 0)
+            wr(g, base + 0xC, "int32", tip)
 
 
 # opcoes que gravam coisas que ficam no save: a janela faz copia do save antes de ligar
 SAVE_TOGGLES = {"CTRL+NUM3", "CTRL+NUM8", "CTRL+NUM9", "CTRL+F6", "ALT+F5",
-                "ALT+INSERT", "ALT+DELETE", "CTRL+F1", "CTRL+F2", "CTRL+F10", "ALT+F9", "CTRL+NUM0", "ALT+F10", "CTRL+NUM5", "CTRL+F5", "CTRL+F4"}
+                "ALT+INSERT", "ALT+DELETE", "CTRL+F1", "CTRL+F2", "CTRL+F10", "ALT+F9", "CTRL+NUM0", "ALT+F10", "CTRL+NUM5", "CTRL+F5", "CTRL+F4",
+                "ALT+F11"}
 
 
 # ------------------------------------------------------------------ lista
@@ -1695,7 +1776,7 @@ NUM = [
     ("Ctrl+Num 5", "CTRL+NUM5", "Forge/Upgrade/Augment Without Requirements", "Forjar, melhorar e aumentar sem requisitos", crafting, "toggle"),
     ("Ctrl+Num 8", "CTRL+NUM8", "Max Palico Level", "Nível máximo do Amigato", max_palico_level, "toggle"),
     ("Ctrl+Num 9", "CTRL+NUM9", "Max Palico Gadget Proficiency", "Proficiência máxima das engenhocas", palico_gadgets, "toggle"),
-    ("Ctrl+Num 0", "CTRL+NUM0", "Max Tailraiders Level", "Nível máximo dos Tailraiders", None, None),  # desligada a pedido: so vale no proximo Safari
+    ("Ctrl+Num 0", "CTRL+NUM0", "Max Tailraiders Level", "Nível máximo dos Tailraiders", palico_unity, "toggle"),
     ("Ctrl+Num .", "CTRL+NUMDOT", "Palico Gadgets No Cooldown", "Engenhocas do Amigato sem recarga", palico_gadget_cooldown, "toggle"),
     ("Ctrl+Num +", "CTRL+NUMPLUS", "Discover All Monsters On Map", "Revelar monstros no mapa", scoutfly_power_up, "toggle"),
 ]
@@ -1722,6 +1803,7 @@ EXTRA = [
     ("Alt+F8", "ALT+F8", "Change Master Rank", "Mudar Rank de Mestre", None, "mr"),
     ("Alt+F9", "ALT+F9", "Infinite Investigations", "Investigações infinitas", infinite_investigations, "toggle"),
     ("Alt+F10", "ALT+F10", "Guiding Lands Lures Level 7", "Iscas das Terras Guia no nível 7", guiding_lands_lures, "toggle"),
+    ("Alt+F11", "ALT+F11", "Open Treasure Tips (Pawswap)", "Abrir dicas de tesouro (Pawswap)", treasure_tips, "toggle"),
 ]
 
 WEAPONS = [

@@ -1,7 +1,7 @@
 # Monster Hunter: World — Trainer (offline)
 
 Python trainer for **Monster Hunter: World** (Steam build 421810), with a
-Português/English window, 60 options (57 working), and hotkeys that work inside the game.
+Português/English window, 61 options (59 working), and hotkeys that work inside the game.
 
 > **Use OFFLINE only.** Do not use in online sessions or with other players.
 > Some options modify the save file (zenny, rank, research...). They may trigger Steam
@@ -15,7 +15,7 @@ Português/English window, 60 options (57 working), and hotkeys that work inside
 already has (see below).*
 
 Python trainer for **Monster Hunter: World** (Steam build 421810). PT/EN window,
-60 options (57 working), in-game hotkeys. **Offline use only.** The save file is backed up
+61 options (59 working), in-game hotkeys. **Offline use only.** The save file is backed up
 before any persistent edit.
 
 ## Download (easiest)
@@ -69,14 +69,27 @@ It installs PyInstaller into a separate folder (`.build`) and creates `dist\MHW-
   shows ×1, but the item box receives 10 times more.
 - **One Hit Kill (Num 0):** monsters stay normal until **you** hit them; your first hit kills.
   Damage from other monsters (turf wars), poison or your Palico does not trigger it.
+- **Research Point Multiplier (Ctrl+F1):** multiplies the research points you spend and the research
+  points each monster gains (tracks, hunts), so its research level goes up faster. Turn it on before
+  earning them; keep it on until the hunt ends.
+- **Max Monster Research Level (Ctrl+F6):** every monster you have already started researching goes to
+  its maximum level as soon as you turn it on. This may count toward a Steam achievement.
+  A few monsters whose maximum level is not confirmed yet are left as they are.
+- **Max Tailraiders Level (Ctrl+Num 0):** raises your Palico's Unity to level 10 with every tribe it has
+  already befriended. Tribes you have not met yet are left alone.
+- **Open Treasure Tips (Alt+F11):** opens the next Pawswap treasure tip in every locale whose tribe your
+  Palico already knows, with no item swaps. When you dig a treasure up, the next tip opens by itself. You
+  still have to find every treasure (they count toward Steam achievements). Made for Master Rank saves:
+  some tips normally require High or Master Rank. Read the tips in the quest info
+  during an expedition, or in the tribe's lair under Treasure Tips.
+  If a new tip does not show up right away, reopen that screen or reload the locale.
 
 ### Not working yet
 
-These 3 options appear greyed out in the window, with "soon". They still **do nothing**:
+These 2 options appear greyed out in the window, with "soon". They still **do nothing**:
 
 | Key | Option | Why |
 |---|---|---|
-| Ctrl+Num 0 | Max Tailraiders level | disabled: only applied to the next Safari and didn't update the screen |
 | Alt+Num - | Heavy Bowgun: rapid fire | reference script is from an older game version; still need to confirm the right spot |
 | Alt+PageUp | Bowguns: ignore range | not found yet |
 
